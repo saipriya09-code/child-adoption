@@ -1,0 +1,196 @@
+{
+  "entities": {
+    "ProspectiveRegistration": {
+      "title": "ProspectiveRegistration",
+      "description": "Initial enquiry submitted by a prospective adoptive parent or couple via the Little Angels online registration form.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Full legal name of the prospective adoptive applicant."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+          "description": "Applicant email address for enquiry acknowledgement."
+        },
+        "mobileNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s()]{7,24}$",
+          "description": "Contact mobile phone number."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 350,
+          "description": "Current residential address."
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Date of birth in YYYY-MM-DD format."
+        },
+        "maritalStatus": {
+          "type": "string",
+          "enum": ["Married", "Single", "Widowed", "Divorced"],
+          "description": "Applicant marital status."
+        },
+        "referenceCode": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^LA-[A-Z0-9\\-]+$",
+          "description": "Human-readable enquiry reference code issued on registration."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["enquiry_received", "counselling_scheduled", "referred_to_saa"],
+          "description": "Workflow stage of the initial enquiry."
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional authenticated Firebase UID when the user is signed in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the enquiry was recorded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the enquiry status was last updated."
+        }
+      },
+      "required": [
+        "fullName",
+        "email",
+        "mobileNumber",
+        "address",
+        "dateOfBirth",
+        "maritalStatus",
+        "referenceCode",
+        "status",
+        "createdAt"
+      ]
+    },
+    "RegistrationCredential": {
+      "title": "RegistrationCredential",
+      "description": "Write-only scrypt password hash isolated in a non-readable subcollection.",
+      "type": "object",
+      "properties": {
+        "passwordHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 256,
+          "pattern": "^scrypt\\$[a-f0-9]+\\$[a-f0-9]+$",
+          "description": "Server-derived scrypt hash of the applicant password."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["passwordHash", "createdAt"]
+    },
+    "ContactEnquiry": {
+      "title": "ContactEnquiry",
+      "description": "General support or guidance message submitted via the Contact Us form.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Sender full name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+          "description": "Sender email address."
+        },
+        "mobileNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s()]{7,24}$",
+          "description": "Sender contact number."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000,
+          "description": "Enquiry message body."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "responded"],
+          "description": "Coordinator follow-up status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["name", "email", "mobileNumber", "message", "status", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized child welfare coordinator record granting read/review access to submitted enquiries.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Coordinator email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["coordinator", "director"],
+          "description": "Assigned administrative role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/ProspectiveRegistration" },
+      "description": "Prospective parent initial enquiries with strict PII isolation."
+    },
+    "/registrations/{registrationId}/credentials/{credentialId}": {
+      "schema": { "$ref": "#/entities/RegistrationCredential" },
+      "description": "Write-only credential hash subcollection tied atomically to registration creation."
+    },
+    "/contact_enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/ContactEnquiry" },
+      "description": "Public contact enquiries readable only by verified coordinators."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Coordinator role documents."
+    }
+  }
+}

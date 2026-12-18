@@ -1,0 +1,165 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'saipriyaboopalan@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 160 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidPhone(val) {
+      return val is string && val.size() >= 7 && val.size() <= 24 && val.matches('^[0-9+\\-\\s()]{7,24}$');
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll([
+        'fullName', 'email', 'mobileNumber', 'address',
+        'dateOfBirth', 'maritalStatus', 'referenceCode', 'status', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'fullName', 'email', 'mobileNumber', 'address',
+        'dateOfBirth', 'maritalStatus', 'referenceCode', 'status',
+        'userId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+      isValidEmail(data.email) &&
+      isValidPhone(data.mobileNumber) &&
+      data.address is string && data.address.size() >= 8 && data.address.size() <= 350 &&
+      data.dateOfBirth is string && data.dateOfBirth.size() == 10 && data.dateOfBirth.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      data.maritalStatus in ['Married', 'Single', 'Widowed', 'Divorced'] &&
+      data.referenceCode is string && data.referenceCode.size() >= 8 && data.referenceCode.size() <= 32 && data.referenceCode.matches('^LA-[A-Z0-9\\-]+$') &&
+      data.status in ['enquiry_received', 'counselling_scheduled', 'referred_to_saa'] &&
+      (!('userId' in data) || data.userId == null || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
+      data.createdAt is timestamp &&
+      (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCredential(data) {
+      return data.keys().hasAll(['passwordHash', 'createdAt']) &&
+        data.keys().hasOnly(['passwordHash', 'createdAt']) &&
+        data.passwordHash is string &&
+        data.passwordHash.size() >= 32 &&
+        data.passwordHash.size() <= 256 &&
+        data.passwordHash.matches('^scrypt\\$[a-f0-9]+\\$[a-f0-9]+$') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidContactEnquiry(data) {
+      return data.keys().hasAll(['name', 'email', 'mobileNumber', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'mobileNumber', 'message', 'status', 'createdAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        isValidEmail(data.email) &&
+        isValidPhone(data.mobileNumber) &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 2000 &&
+        data.status in ['new', 'responded'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        isValidEmail(data.email) &&
+        data.role in ['coordinator', 'director'] &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection: Prospective Parent Registrations ---
+    match /registrations/{registrationId} {
+      allow get: if isValidId(registrationId) && (
+        isAdmin() ||
+        (isEmailVerified() && existing().userId == request.auth.uid)
+      );
+
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(registrationId) &&
+        isValidRegistration(incoming()) &&
+        incoming().status == 'enquiry_received' &&
+        incoming().createdAt == request.time &&
+        (!('updatedAt' in incoming())) &&
+        (
+          (!('userId' in incoming()) || incoming().userId == null) ||
+          (isEmailVerified() && incoming().userId == request.auth.uid)
+        );
+
+      allow update: if isValidId(registrationId) &&
+        isValidRegistration(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().referenceCode == existing().referenceCode &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(registrationId) && isAdmin();
+
+      // Write-only credential subcollection tied atomically to parent registration
+      match /credentials/{credentialId} {
+        allow get, list, update, delete: if false;
+        allow create: if isValidId(registrationId) &&
+          credentialId == 'auth' &&
+          isValidCredential(incoming()) &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/registrations/$(registrationId));
+      }
+    }
+
+    // --- Collection: Contact Enquiries ---
+    match /contact_enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(enquiryId) &&
+        isValidContactEnquiry(incoming()) &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time;
+
+      allow update: if isValidId(enquiryId) &&
+        isValidContactEnquiry(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isValidId(enquiryId) && isAdmin();
+    }
+
+    // --- Collection: Admins ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isEmailVerified() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming());
+    }
+  }
+}

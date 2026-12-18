@@ -1,0 +1,6 @@
+{
+  "name": "LITTLE ANGELS – CHILD ADOPTION & CARE",
+  "description": "Trustworthy child adoption guidance, prospective parent registration enquiries, CARA procedure information, and family support from Little Angels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
